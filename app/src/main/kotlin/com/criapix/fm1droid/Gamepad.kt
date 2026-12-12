@@ -44,6 +44,12 @@ class Gamepad(context: Context, private val ready: () -> Boolean) : InputManager
   var editMode = false
   var openLibrary: () -> Unit = {}
   var openMapping: () -> Unit = {}
+  var libraryMode = false
+  var libraryMove: (Int) -> Unit = {}
+  var libraryFilter: (Int) -> Unit = {}
+  var libraryTab: (Int) -> Unit = {}
+  var libraryAccept: () -> Unit = {}
+  var libraryBack: () -> Unit = {}
 
   private fun readMap() = DEFAULTS.mapValues { (code, target) -> prefs.getInt("key_$code", target).coerceIn(-1, 13) }
   fun bind(code: Int, id: Int) {
@@ -87,7 +93,19 @@ class Gamepad(context: Context, private val ready: () -> Boolean) : InputManager
       if (code in DEFAULTS) learning?.let { bind(code, it) }
       return
     }
-    if (!enabled) return
+    if (!enabled && !libraryMode) return
+    if (libraryMode) {
+      when (code) {
+        KeyEvent.KEYCODE_DPAD_LEFT -> { libraryMove(-1); return }
+        KeyEvent.KEYCODE_DPAD_RIGHT -> { libraryMove(1); return }
+        KeyEvent.KEYCODE_DPAD_UP -> { libraryTab(-1); return }
+        KeyEvent.KEYCODE_DPAD_DOWN -> { libraryTab(1); return }
+        KeyEvent.KEYCODE_BUTTON_L1 -> { libraryFilter(-1); return }
+        KeyEvent.KEYCODE_BUTTON_R1 -> { libraryFilter(1); return }
+        KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_START -> { libraryAccept(); return }
+        KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_BACK -> { releaseAll(); libraryBack(); return }
+      }
+    }
     when (code) {
       KeyEvent.KEYCODE_BUTTON_SELECT -> { releaseAll(); keyboard = !keyboard; return }
       KeyEvent.KEYCODE_BUTTON_THUMBL, KeyEvent.KEYCODE_BUTTON_MODE -> { releaseAll(); openLibrary(); return }
@@ -175,7 +193,7 @@ class Gamepad(context: Context, private val ready: () -> Boolean) : InputManager
     val DEFAULTS = linkedMapOf(KeyEvent.KEYCODE_BUTTON_Y to 6, KeyEvent.KEYCODE_BUTTON_B to 7, KeyEvent.KEYCODE_BUTTON_A to 8, KeyEvent.KEYCODE_BUTTON_X to 9, KeyEvent.KEYCODE_BUTTON_L1 to 2, KeyEvent.KEYCODE_BUTTON_R1 to 3, KeyEvent.KEYCODE_BUTTON_START to 12)
     val DPAD = setOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN)
     val NOTES = mapOf(KeyEvent.KEYCODE_BUTTON_Y to 0, KeyEvent.KEYCODE_BUTTON_B to 2, KeyEvent.KEYCODE_BUTTON_A to 4, KeyEvent.KEYCODE_BUTTON_X to 5, KeyEvent.KEYCODE_BUTTON_L1 to 7, KeyEvent.KEYCODE_BUTTON_R1 to 9, KeyEvent.KEYCODE_DPAD_LEFT to 11, KeyEvent.KEYCODE_DPAD_UP to 12, KeyEvent.KEYCODE_DPAD_RIGHT to 13, KeyEvent.KEYCODE_DPAD_DOWN to 14)
-    val HANDLED = DEFAULTS.keys + DPAD + setOf(KeyEvent.KEYCODE_BUTTON_L2, KeyEvent.KEYCODE_BUTTON_R2, KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_BUTTON_THUMBL, KeyEvent.KEYCODE_BUTTON_THUMBR, KeyEvent.KEYCODE_BUTTON_MODE)
+    val HANDLED = DEFAULTS.keys + DPAD + setOf(KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_BUTTON_L2, KeyEvent.KEYCODE_BUTTON_R2, KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_BUTTON_THUMBL, KeyEvent.KEYCODE_BUTTON_THUMBR, KeyEvent.KEYCODE_BUTTON_MODE, KeyEvent.KEYCODE_BACK)
     fun name(code: Int) = KeyEvent.keyCodeToString(code).removePrefix("KEYCODE_BUTTON_")
   }
 }

@@ -61,7 +61,7 @@ import com.criapix.fm1droid.ui.MidiMapSheet
 import com.criapix.fm1droid.ui.SettingsSheet
 import kotlinx.coroutines.launch
 
-object BuildInfo { const val VERSION = "0.1.0" }
+object BuildInfo { const val VERSION = "0.2.0" }
 
 class MainActivity : ComponentActivity() {
   private val emu: Emu by viewModels()
@@ -158,8 +158,8 @@ private fun Root(emu: Emu, midi: MidiInput, router: MidiRouter, haptics: Haptics
         Text("HEXENWERK", color = Color(0xFFB8DBA3), style = MaterialTheme.typography.titleSmall)
         Text(if (pad.connected == 0) "Kein Gamepad" else "● Gamepad: ${pad.connected}", color = if (pad.connected > 0) Color(0xFF9CDC91) else Color.LightGray, style = MaterialTheme.typography.labelSmall)
         Text(if (pad.keyboard) "KLAVIATUR · Okt ${pad.octave + 1}" else "STEUERUNG · ${Gamepad.ENCS[pad.selected]}", color = Color(0xFFB8DBA3), style = MaterialTheme.typography.labelSmall)
-        Text("Firmware", Modifier.clickable { library = true }.padding(4.dp), color = Color.White, style = MaterialTheme.typography.labelMedium)
-        Text("Gamepad", Modifier.clickable { mapping = true }.padding(4.dp), color = Color.White, style = MaterialTheme.typography.labelMedium)
+        Text("Firmware", Modifier.clickable { library = true }.padding(6.dp), color = Color.White, style = MaterialTheme.typography.titleSmall)
+        Text("Gamepad", Modifier.clickable { mapping = true }.padding(6.dp), color = Color.White, style = MaterialTheme.typography.titleSmall)
       }
       Box(Modifier.weight(1f).fillMaxWidth()) {
       // the panel keeps clear of the camera cut-out; the leftover strip is the panel's own backdrop
@@ -197,7 +197,7 @@ private fun Root(emu: Emu, midi: MidiInput, router: MidiRouter, haptics: Haptics
       }
     }
     }
-    if (library) LibrarySheet(emu) { library = false }
+    if (library) LibrarySheet(emu, pad) { library = false }
     if (settings) SettingsSheet(emu) { settings = false }
     if (midiMap) MidiMapSheet(router, emu.prefs, devices) { midiMap = false }
   }
