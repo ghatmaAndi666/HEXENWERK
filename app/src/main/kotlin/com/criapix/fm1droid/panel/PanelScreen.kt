@@ -25,6 +25,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.criapix.fm1droid.Native
+import com.criapix.fm1droid.DisplayRate
 import java.nio.ByteBuffer
 import kotlin.math.roundToInt
 
@@ -50,6 +51,7 @@ fun PanelScreen(
   onAnchor: (Float, Float) -> Unit = { _, _ -> },
   haptics: HapticSink? = null,
   previewId: String? = null,
+  displayFps: Int = 30,
 ) {
   var logicalW by remember { mutableIntStateOf(1280) }
   val bitmap = remember(logicalW) { Bitmap.createBitmap(logicalW, 820, Bitmap.Config.ARGB_8888) }
@@ -59,9 +61,12 @@ fun PanelScreen(
   var frame by remember { mutableIntStateOf(0) }
   var geometry by remember { mutableStateOf(PanelGeometry(1280f, 820f)) }
 
-  LaunchedEffect(buffer) {
+  LaunchedEffect(buffer, displayFps) {
+    var lastDraw = 0L
     while (true) {
-      androidx.compose.runtime.withFrameNanos { }
+      val now = androidx.compose.runtime.withFrameNanos { it }
+      if (!DisplayRate.ready(lastDraw, now, displayFps)) continue
+      lastDraw = now
       if (Native.draw(buffer)) {
         buffer.rewind()
         bitmap.copyPixelsFromBuffer(buffer)

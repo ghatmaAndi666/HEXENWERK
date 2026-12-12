@@ -19,8 +19,8 @@ android {
     applicationId = "org.hexenwerk.fm1"
     minSdk = 26
     targetSdk = 36
-    versionCode = 2
-    versionName = "0.2.1"
+    versionCode = 3
+    versionName = "0.3.0"
     ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

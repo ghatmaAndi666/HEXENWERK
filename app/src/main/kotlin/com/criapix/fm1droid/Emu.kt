@@ -41,6 +41,8 @@ data class EmuState(
   val autoNotice: String? = null,
   val autoLead: Boolean = true,
   val audio: AudioInfo? = null,
+  val displayFps: Int = 30,
+  val jit: Boolean = true,
 )
 
 class Emu(app: Application) : AndroidViewModel(app) {
@@ -51,6 +53,7 @@ class Emu(app: Application) : AndroidViewModel(app) {
   private val _state = MutableStateFlow(EmuState(
     mhz = prefs.mhz, lead = if (prefs.lead > 0) prefs.lead else 768, autoLead = prefs.lead == 0,
     installed = store.list(), autoClock = prefs.autoClock,
+    displayFps = prefs.displayFps, jit = prefs.jit,
   ))
   val state: StateFlow<EmuState> = _state
 
@@ -159,7 +162,39 @@ class Emu(app: Application) : AndroidViewModel(app) {
   fun restart() { _state.value.current?.let { boot(it) } }
 
   /** A clock picked by the user: the automatic step-down stops second-guessing it. */
-  fun setClock(mhz: Int) { prefs.autoClock = false; prefs.mhz = mhz; restart() }
+  fun setClock(mhz: Int) {
+    if (mhz !in Prefs.CLOCKS || _state.value.booting) return
+    prefs.autoClock = false; prefs.mhz = mhz
+    _state.update { it.copy(autoClock = false, mhz = mhz, suggestion = null) }
+    restart()
+  }
+
+  fun setJit(enabled: Boolean) {
+    if (_state.value.booting || prefs.jit == enabled) return
+    prefs.jit = enabled
+    _state.update { it.copy(jit = enabled) }
+    restart()
+  }
+
+  fun setDisplayFps(fps: Int) {
+    if (fps !in listOf(15, 30, 60)) return
+    prefs.displayFps = fps
+    _state.update { it.copy(displayFps = fps) }
+  }
+
+  /** All profiles keep automatic clock protection on. Change clock/JIT with one reboot. */
+  fun applyPerformanceProfile(profile: PerformanceProfile) {
+    if (_state.value.booting) return
+    prefs.autoClock = true
+    prefs.mhz = profile.mhz
+    prefs.jit = true
+    prefs.haptics = false
+    setDisplayFps(profile.fps)
+    setLead(0)
+    suggestionDismissed = false
+    _state.update { it.copy(mhz = profile.mhz, autoClock = true, jit = true, suggestion = null) }
+    restart()
+  }
 
   fun setAutoClock() { prefs.autoClock = true; _state.update { it.copy(autoClock = true) } }
 
@@ -194,7 +229,7 @@ class Emu(app: Application) : AndroidViewModel(app) {
         delay(1000)
         if (Native.audioLost()) { Native.audioStop(); Native.audioStart(); resetAutoLead() }
         val s = Native.starved()
-        val per = s - lastStarved
+        val per = (s - lastStarved).coerceAtLeast(0)
         lastStarved = s
         val info = AudioInfo.of(Native.audioInfo()) // also the AAudio buffer's tuning step
         val live = _state.value.current != null && !_state.value.booting
@@ -206,7 +241,7 @@ class Emu(app: Application) : AndroidViewModel(app) {
             Native.setLead(autoLead)
             bad = 0
           }
-          else -> bad = if (per > 0) bad + 1 else 0
+          else -> bad = if (per > 0 && live) bad + 1 else 0
         }
         val st = _state.value
         val lower = Prefs.CLOCKS.lastOrNull { it < st.mhz }

@@ -24,6 +24,11 @@ class Prefs(context: Context) {
     get() = p.getBoolean("jit", true)
     set(v) = p.edit().putBoolean("jit", v).apply()
 
+  /** Maximum redraw rate of the Android panel; independent of emulation and audio. */
+  var displayFps: Int
+    get() = p.getInt("displayFps", 30).takeIf { it in listOf(15, 30, 60) } ?: 30
+    set(v) = p.edit().putInt("displayFps", v).apply()
+
   /** vibration feedback on keys, buttons and encoder steps */
   var haptics: Boolean
     get() = p.getBoolean("haptics", true)

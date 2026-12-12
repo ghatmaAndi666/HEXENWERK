@@ -1,0 +1,11 @@
+HEXENWERK 0.3.0 – Performance Edition
+Basis: 0.2.1. Firmware-Browser, Gamepad-Notenreihenfolge und native Engine bleiben unverändert.
+Neue Leistungsseite: auf die MHz-Anzeige im Hauptbildschirm oder HEXENWERK tippen; alternativ Menü > Leistung.
+Eco: 100 MHz / 15 FPS. Balance: 160 MHz / 30 FPS. Turbo: 240 MHz / 15 FPS.
+Alle Profile: JIT an, automatische Audioreserve und Taktabsenkung an, Haptik aus.
+Takt/JIT manuell wählbar (Firmware startet neu); Display-FPS und Puffer separat einstellbar.
+Die Einstellungen gelten global. Keine neue Engine-Version, keine CPU-Affinität, keine garantierte Beschleunigung.
+Test: dieselbe Firmware und dasselbe Klangprogramm mit Balance und Turbo jeweils beim Spielen vergleichen. Live-Aussetzerzahl oben beobachten; Einstellungen allein können wegen fehlender Panel-Grafik bessere Werte zeigen.
+Installation: Inhalt in vorhandenen Git-Projektordner kopieren, .git behalten. Einzelne Befehle: git add . / git commit -m "HEXENWERK v0.3 Performance" / git push. GitHub Actions erzeugt HEXENWERK-0.3.0-APK.
+Falls Android Signaturfehler meldet, nicht deinstallieren, bevor Firmware und Presets gesichert sind.
+Teststatus: sechs lokale Kotlin-Checks der Profil-/Bildratenlogik bestanden. Android-Build und Gerätetest offen.

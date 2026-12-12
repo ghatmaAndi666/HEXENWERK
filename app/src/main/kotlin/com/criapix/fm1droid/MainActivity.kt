@@ -59,9 +59,10 @@ import com.criapix.fm1droid.panel.PanelScreen
 import com.criapix.fm1droid.ui.LibrarySheet
 import com.criapix.fm1droid.ui.MidiMapSheet
 import com.criapix.fm1droid.ui.SettingsSheet
+import com.criapix.fm1droid.ui.PerformanceScreen
 import kotlinx.coroutines.launch
 
-object BuildInfo { const val VERSION = "0.2.1" }
+object BuildInfo { const val VERSION = "0.3.0" }
 
 class MainActivity : ComponentActivity() {
   private val emu: Emu by viewModels()
@@ -136,6 +137,7 @@ private fun Root(emu: Emu, midi: MidiInput, router: MidiRouter, haptics: Haptics
     val devices by midi.count.collectAsState()
     var library by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
+    var performance by remember { mutableStateOf(false) }
     var midiMap by remember { mutableStateOf(false) }
     var mapping by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
@@ -143,12 +145,16 @@ private fun Root(emu: Emu, midi: MidiInput, router: MidiRouter, haptics: Haptics
       pad.openLibrary = { library = true }
       pad.openMapping = { mapping = true }
       pad.editMode = mapping
-      pad.setPanelEnabled(!library && !settings && !midiMap && !menu && !mapping)
+      pad.setPanelEnabled(!library && !settings && !performance && !midiMap && !menu && !mapping)
     }
     LaunchedEffect(state.needsLibrary) { if (state.needsLibrary) library = true }
 
     if (library) {
       LibrarySheet(emu, pad) { library = false }
+      return@MaterialTheme
+    }
+    if (performance) {
+      PerformanceScreen(emu) { performance = false }
       return@MaterialTheme
     }
     if (mapping) {
@@ -159,16 +165,17 @@ private fun Root(emu: Emu, midi: MidiInput, router: MidiRouter, haptics: Haptics
     val density = androidx.compose.ui.platform.LocalDensity.current
     Column(Modifier.fillMaxSize().background(Color(0xFF18191B)).windowInsetsPadding(WindowInsets.displayCutout)) {
       Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 3.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text("HEXENWERK", color = Color(0xFFB8DBA3), style = MaterialTheme.typography.titleSmall)
+        Text("HEXENWERK", Modifier.clickable { performance = true }, color = Color(0xFFB8DBA3), style = MaterialTheme.typography.titleSmall)
         Text(if (pad.connected == 0) "Kein Gamepad" else "● Gamepad: ${pad.connected}", color = if (pad.connected > 0) Color(0xFF9CDC91) else Color.LightGray, style = MaterialTheme.typography.labelSmall)
         Text(if (pad.keyboard) "KLAVIATUR · Okt ${pad.octave + 1}" else "STEUERUNG · ${Gamepad.ENCS[pad.selected]}", color = Color(0xFFB8DBA3), style = MaterialTheme.typography.labelSmall)
+        Text("${state.mhz}MHz · ${state.starvedPerSec}/s", Modifier.clickable { performance = true }.padding(3.dp), color = if (state.starvedPerSec > 0) Color(0xFFFFB4AB) else Color(0xFFB8DBA3), style = MaterialTheme.typography.labelSmall)
         Text("Firmware", Modifier.clickable { library = true }.padding(6.dp), color = Color.White, style = MaterialTheme.typography.titleSmall)
         Text("Gamepad", Modifier.clickable { mapping = true }.padding(6.dp), color = Color.White, style = MaterialTheme.typography.titleSmall)
       }
       Box(Modifier.weight(1f).fillMaxWidth()) {
       // the panel keeps clear of the camera cut-out; the leftover strip is the panel's own backdrop
       Box(Modifier.fillMaxSize()) {
-        PanelScreen(previewId = state.current?.id?.takeUnless { state.booting }, initialPot = emu.prefs.pot.toFloat(), onPot = emu::savePot, haptics = haptics, onAnchor = { x, y -> anchor = androidx.compose.ui.geometry.Offset(x, y) })
+        PanelScreen(displayFps = state.displayFps, previewId = state.current?.id?.takeUnless { state.booting }, initialPot = emu.prefs.pot.toFloat(), onPot = emu::savePot, haptics = haptics, onAnchor = { x, y -> anchor = androidx.compose.ui.geometry.Offset(x, y) })
 
         // floating menu: in a free spot of the layout, never over a control
         Box(Modifier.offset { androidx.compose.ui.unit.IntOffset((anchor.x - with(density) { 20.dp.toPx() }).toInt(), (anchor.y - with(density) { 20.dp.toPx() }).toInt()) }) {
@@ -179,10 +186,11 @@ private fun Root(emu: Emu, midi: MidiInput, router: MidiRouter, haptics: Haptics
           DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(text = { Text("Firmwares") }, onClick = { menu = false; library = true })
             DropdownMenuItem(text = { Text("MIDI-Steuerung") }, onClick = { menu = false; midiMap = true })
+            DropdownMenuItem(text = { Text("Leistung") }, onClick = { menu = false; performance = true })
             DropdownMenuItem(text = { Text("Einstellungen") }, onClick = { menu = false; settings = true })
             DropdownMenuItem(
               enabled = false,
-              text = { Text("${"%.2f".format(state.speed)}× · ${state.starvedPerSec} falhas/s · MIDI: $devices") },
+              text = { Text("${"%.2f".format(state.speed)}× · ${state.starvedPerSec} Aussetzer/s · MIDI: $devices") },
               onClick = {},
             )
           }
