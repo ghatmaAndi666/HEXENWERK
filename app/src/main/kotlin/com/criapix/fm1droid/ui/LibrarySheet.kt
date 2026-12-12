@@ -175,17 +175,18 @@ fun LibrarySheet(emu: Emu, pad: Gamepad, discoverFirst:Boolean=false, onLaunch:(
   Surface(Modifier.fillMaxSize(), color = Color(0xFF101714)) {
     BoxWithConstraints(Modifier.fillMaxSize().padding(6.dp)) {
       val compact = maxHeight < 300.dp
+      val narrow = maxWidth < 480.dp
       val small = if (compact) 11.sp else 13.sp
       val normal = if (compact) 14.sp else 16.sp
       val h = if (compact) 29.dp else 36.dp
       Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Row(Modifier.fillMaxWidth().then(if(maxWidth < 480.dp) Modifier.horizontalScroll(rememberScrollState()) else Modifier), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth().then(if(narrow) Modifier.horizontalScroll(rememberScrollState()) else Modifier), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
           Text("HEXENWERK", color = Color(0xFFB8DBA3), fontSize = normal, fontWeight = FontWeight.Bold)
           Spacer(Modifier.weight(1f))
           SourceTab.entries.forEach { s -> Chip(s.label, s == tab, h, small) { if (!busy) { tab = s; selected = 0; query = "" } } }
           Chip("×", false, h, normal) { close() }
         }
-        Row(Modifier.fillMaxWidth().then(if(maxWidth < 480.dp) Modifier.horizontalScroll(rememberScrollState()) else Modifier), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth().then(if(narrow) Modifier.horizontalScroll(rememberScrollState()) else Modifier), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
           Text("LB", color = Color.Gray, fontSize = small)
           FirmwareCategory.entries.forEach { c -> Chip(c.label, c == category, h, small) { if (!busy) { category = c; selected = 0 } } }
           Text("RB", color = Color.Gray, fontSize = small)

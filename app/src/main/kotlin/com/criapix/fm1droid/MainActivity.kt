@@ -68,7 +68,7 @@ import com.criapix.fm1droid.ui.SettingsSheet
 import com.criapix.fm1droid.ui.PerformanceScreen
 import kotlinx.coroutines.launch
 
-object BuildInfo { const val VERSION = "0.4.0" }
+object BuildInfo { const val VERSION = "0.4.1" }
 
 class MainActivity : ComponentActivity() {
   private val emu: Emu by viewModels()
