@@ -1,0 +1,50 @@
+name: HEXENWERK APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      NDK_VERSION: 30.0.16248370
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore exact upstream emulator submodule
+        run: |
+          if [ ! -f vendor/fm1-emu/crates/fm1-core/Cargo.toml ]; then
+            git clone --no-checkout https://github.com/criapix/fm1droid.git "$RUNNER_TEMP/upstream"
+            git -C "$RUNNER_TEMP/upstream" checkout 8facf8221a5bc38a9bba1eddb3f2e7d8c3dca3db
+            git -C "$RUNNER_TEMP/upstream" submodule update --init --recursive vendor/fm1-emu
+            mkdir -p vendor/fm1-emu
+            cp -a "$RUNNER_TEMP/upstream/vendor/fm1-emu/." vendor/fm1-emu/
+          fi
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+      - name: cargo-ndk
+        run: cargo install cargo-ndk --locked
+      - name: Android SDK and NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "ndk;${NDK_VERSION}"
+      - name: Build and unit tests
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk HEXENWERK-0.1.0.apk
+          sha256sum HEXENWERK-0.1.0.apk > HEXENWERK-0.1.0.apk.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HEXENWERK-0.1.0-APK
+          path: |
+            HEXENWERK-0.1.0.apk
+            HEXENWERK-0.1.0.apk.sha256
