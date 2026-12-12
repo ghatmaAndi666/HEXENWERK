@@ -108,35 +108,36 @@ class Emu(app: Application) : AndroidViewModel(app) {
   }
 
   /** Validate and install a package; returns the problem, or null (then it is booted). */
-  suspend fun install(bytes: ByteArray, name: String, version: String = "", author: String = "", source: String = "file"): String? =
+  suspend fun install(bytes: ByteArray, name: String, version: String = "", author: String = "", source: String = "file", bootAfter: Boolean = true): String? =
     withContext(Dispatchers.IO) {
       val probe = Native.probe(bytes)
       if (!probe.startsWith("ok:")) return@withContext probe.removePrefix("err:")
       val fw = store.install(bytes, name, version, author, source)
       refreshInstalled()
-      boot(fw)
+      if (bootAfter) boot(fw)
       null
     }
 
-  suspend fun installFromCatalog(e: CatalogEntry): String? =
+  suspend fun installFromCatalog(e: CatalogEntry, bootAfter: Boolean = true): String? =
     try {
       val url = e.url ?: error("Keine Downloadadresse")
       val bytes = Catalog.download(url)
-      install(bytes, e.name, e.version, e.author, "catalog:${e.id}")
-    } catch (ex: Exception) {
+      install(bytes, e.name, e.version, e.author, "catalog:${e.id}", bootAfter)
+    } catch (ex: kotlinx.coroutines.CancellationException) { throw ex } catch (ex: Exception) {
       ex.message ?: "download failed"
     }
 
-  suspend fun importUri(uri: Uri): String? = withContext(Dispatchers.IO) {
+  suspend fun importUri(uri: Uri, bootAfter: Boolean = true): String? = withContext(Dispatchers.IO) {
     try {
       val cr = getApplication<Application>().contentResolver
-      val bytes = cr.openInputStream(uri)?.use { it.readBytes() } ?: return@withContext "could not read the file"
+      val bytes = cr.openInputStream(uri)?.use { input -> val out = java.io.ByteArrayOutputStream(); val buf = ByteArray(16384); while (true) { val n = input.read(buf); if (n < 0) break; check(out.size() + n <= Catalog.MAX_BYTES) { "Datei zu groß" }; out.write(buf, 0, n) }; out.toByteArray() } ?: return@withContext "could not read the file"
+      if (bytes.size > Catalog.MAX_BYTES) return@withContext "Datei zu groß"
       var name = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':') ?: "firmware"
       cr.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
         if (it.moveToFirst()) name = it.getString(0) ?: name
       }
-      install(bytes, name.removeSuffix(".fwsc"))
-    } catch (ex: Exception) {
+      install(bytes, name.removeSuffix(".fwsc"), bootAfter = bootAfter)
+    } catch (ex: kotlinx.coroutines.CancellationException) { throw ex } catch (ex: Exception) {
       ex.message ?: "import failed"
     }
   }
@@ -213,7 +214,7 @@ class Emu(app: Application) : AndroidViewModel(app) {
           // the device cannot keep up at this clock: step down and watch again
           bad = 0
           prefs.mhz = lower
-          _state.update { it.copy(autoNotice = "Aparelho sem fôlego a ${st.mhz} MHz: clock reduzido para $lower MHz") }
+          _state.update { it.copy(autoNotice = "Emulator überlastet: ${st.mhz} → $lower MHz") }
           viewModelScope.launch { delay(6000); clearNotice() }
           restart()
           continue

@@ -49,6 +49,7 @@ fun PanelScreen(
   onPot: (Int) -> Unit = {},
   onAnchor: (Float, Float) -> Unit = { _, _ -> },
   haptics: HapticSink? = null,
+  previewId: String? = null,
 ) {
   var logicalW by remember { mutableIntStateOf(1280) }
   val bitmap = remember(logicalW) { Bitmap.createBitmap(logicalW, 820, Bitmap.Config.ARGB_8888) }
@@ -68,6 +69,25 @@ fun PanelScreen(
         frame++
       }
     }
+  }
+  val context = androidx.compose.ui.platform.LocalContext.current
+  LaunchedEffect(previewId, bitmap) {
+    val id = previewId ?: return@LaunchedEffect
+    kotlinx.coroutines.delay(2400)
+    if (frame == 0) return@LaunchedEffect
+    val blend = ((logicalW - 1280f) / 497f).coerceIn(0f, 1f)
+    val left = (352f + ((logicalW - 516f) / 2f - 352f) * blend + 18f).toInt()
+    val crop = Bitmap.createBitmap(bitmap, left, 42, 480, 480)
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+      runCatching {
+        val dir = java.io.File(context.filesDir, "previews").apply { mkdirs() }
+        val file = java.io.File(dir, "$id.png")
+        val tmp = java.io.File(dir, "$id.tmp")
+        tmp.outputStream().use { crop.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        java.nio.file.Files.move(tmp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+      }
+    }
+    crop.recycle()
   }
   DisposableEffect(touch) { onDispose { touch.releaseAll(); onPot(touch.pot.toInt()) } }
 

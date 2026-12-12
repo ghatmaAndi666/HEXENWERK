@@ -61,7 +61,7 @@ import com.criapix.fm1droid.ui.MidiMapSheet
 import com.criapix.fm1droid.ui.SettingsSheet
 import kotlinx.coroutines.launch
 
-object BuildInfo { const val VERSION = "0.2.0" }
+object BuildInfo { const val VERSION = "0.2.1" }
 
 class MainActivity : ComponentActivity() {
   private val emu: Emu by viewModels()
@@ -147,6 +147,10 @@ private fun Root(emu: Emu, midi: MidiInput, router: MidiRouter, haptics: Haptics
     }
     LaunchedEffect(state.needsLibrary) { if (state.needsLibrary) library = true }
 
+    if (library) {
+      LibrarySheet(emu, pad) { library = false }
+      return@MaterialTheme
+    }
     if (mapping) {
       GamepadScreen(pad) { pad.cancelLearn(); mapping = false }
       return@MaterialTheme
@@ -164,7 +168,7 @@ private fun Root(emu: Emu, midi: MidiInput, router: MidiRouter, haptics: Haptics
       Box(Modifier.weight(1f).fillMaxWidth()) {
       // the panel keeps clear of the camera cut-out; the leftover strip is the panel's own backdrop
       Box(Modifier.fillMaxSize()) {
-        PanelScreen(initialPot = emu.prefs.pot.toFloat(), onPot = emu::savePot, haptics = haptics, onAnchor = { x, y -> anchor = androidx.compose.ui.geometry.Offset(x, y) })
+        PanelScreen(previewId = state.current?.id?.takeUnless { state.booting }, initialPot = emu.prefs.pot.toFloat(), onPot = emu::savePot, haptics = haptics, onAnchor = { x, y -> anchor = androidx.compose.ui.geometry.Offset(x, y) })
 
         // floating menu: in a free spot of the layout, never over a control
         Box(Modifier.offset { androidx.compose.ui.unit.IntOffset((anchor.x - with(density) { 20.dp.toPx() }).toInt(), (anchor.y - with(density) { 20.dp.toPx() }).toInt()) }) {
@@ -197,7 +201,6 @@ private fun Root(emu: Emu, midi: MidiInput, router: MidiRouter, haptics: Haptics
       }
     }
     }
-    if (library) LibrarySheet(emu, pad) { library = false }
     if (settings) SettingsSheet(emu) { settings = false }
     if (midiMap) MidiMapSheet(router, emu.prefs, devices) { midiMap = false }
   }

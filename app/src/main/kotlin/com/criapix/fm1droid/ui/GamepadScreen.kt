@@ -54,9 +54,10 @@ fun GamepadScreen(pad: Gamepad, close: () -> Unit) {
           Button(onClick = { if (pad.learning == null) pad.learn(target) else pad.cancelLearn() }) { Text(if (pad.learning == null) "Taste lernen" else "Jetzt Y/B/A/X/L1/R1/Start drücken · Abbrechen") }
           Text("L2/R2: Regler wählen · Select: Klaviatur/Steuerung · L3: Firmware · R3: Mapping", style = MaterialTheme.typography.bodySmall)
           Spacer(Modifier.height(8.dp))
+          Text("Noten: L1 · ↑ · ← · ↓ · → · X · A · B · Y · R1", style = MaterialTheme.typography.bodySmall)
           Text("Sticks: hoch/rechts = mehr, runter/links = weniger. Je weiter ausgelenkt, desto schneller. Klaviatur: L2/R2 ändern Oktave.", style = MaterialTheme.typography.bodySmall)
           Spacer(Modifier.height(8.dp))
-          Text("Tasten-Learn gilt im Steuerungsmodus. Die vier Stickachsen steuern den gewählten Encoder und die drei folgenden. Menüs per Touch bedienen.", style = MaterialTheme.typography.bodySmall)
+          Text("Tasten-Learn gilt im Steuerungsmodus. Die vier Stickachsen steuern den gewählten Encoder und die drei folgenden. Firmware-Menü: Steuerkreuz und LB/RB. Mapping per Touch.", style = MaterialTheme.typography.bodySmall)
         }
       }
     }

@@ -1,0 +1,12 @@
+HEXENWERK v0.2.1 — M300 Layout-Fix
+
+1. Inhalt dieses Ordners in bisherigen Git-Projektordner kopieren. .git behalten.
+2. Git Bash: git add .
+3. git commit -m "HEXENWERK v0.2.1 M300 Layout Fix"
+4. git push
+5. GitHub Actions: neuer Build, Artifact HEXENWERK-0.2.1-APK.
+
+Hinweis: Quellcode, nicht APK. Android-Build und Gerätetest stehen aus.
+Bei Signaturfehler keine alte App löschen: lokale Firmware und Spielstände können verloren gehen.
+Vorschau wird erst nach ca. 2,4 Sekunden im laufenden Instrument gespeichert.
+Alle laden lädt nur aktuell gefilterte, noch fehlende Katalogeinträge und startet sie nicht.

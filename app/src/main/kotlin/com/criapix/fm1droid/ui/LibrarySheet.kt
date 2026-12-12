@@ -1,8 +1,14 @@
 package com.criapix.fm1droid.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +25,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +47,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -51,6 +63,9 @@ import com.criapix.fm1droid.data.Catalog
 import com.criapix.fm1droid.data.CatalogEntry
 import com.criapix.fm1droid.data.Installed
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private enum class SourceTab(val label: String) { INSTALLED("Installiert"), DISCOVER("Entdecken"), UPDATES("Updates") }
 private enum class FirmwareCategory(val label: String) { ALL("Alle"), SYNTH("Synth"), DRUM("Drum"), FUN("Fun"), TOOL("Tools") }
@@ -75,269 +90,161 @@ private val STOCK_NOTE =
 fun LibrarySheet(emu: Emu, pad: Gamepad, onDismiss: () -> Unit) {
   val state by emu.state.collectAsState()
   val scope = rememberCoroutineScope()
-
+  val context = LocalContext.current
   var tab by remember { mutableStateOf(if (state.installed.isEmpty()) SourceTab.DISCOVER else SourceTab.INSTALLED) }
   var category by remember { mutableStateOf(FirmwareCategory.ALL) }
-  var message by remember { mutableStateOf<String?>(null) }
+  var message by remember { mutableStateOf("") }
   var query by remember { mutableStateOf("") }
+  var searching by remember { mutableStateOf(false) }
   var selected by remember { mutableIntStateOf(0) }
   var entries by remember { mutableStateOf<List<CatalogEntry>?>(null) }
   var failure by remember { mutableStateOf<String?>(null) }
   var refresh by remember { mutableIntStateOf(0) }
-  var busyId by remember { mutableStateOf<String?>(null) }
-
-  val singlePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-    if (uri != null) scope.launch {
-      message = emu.importUri(uri)
-      if (message == null) onDismiss()
+  var busy by remember { mutableStateOf(false) }
+  var job by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+  var confirm by remember { mutableStateOf(false) }
+  val cards = remember(state.installed, state.current?.id, entries, tab, category, query) {
+    buildCards(state.installed, entries, tab, category, query, state.current?.id).sortedBy { it.name.lowercase() }
+  }
+  val index = selected.coerceIn(0, (cards.size - 1).coerceAtLeast(0))
+  val card = cards.getOrNull(index)
+  fun move(delta: Int) { if (!busy && cards.isNotEmpty()) selected = (index + delta + cards.size) % cards.size }
+  fun filter(delta: Int) { if (!busy) { category = cycleCategory(category, delta); selected = 0 } }
+  fun switch(delta: Int) { if (!busy) { tab = cycleTab(tab, delta); selected = 0; query = "" } }
+  fun close() { if (busy) job?.cancel() else onDismiss() }
+  fun activate() {
+    if (busy || card == null) return
+    val c = card
+    busy = true
+    job = scope.launch {
+      try {
+        val err = if (c.catalog != null && (c.installed == null || c.updateAvailable)) emu.installFromCatalog(c.catalog) else {
+          c.installed?.let { emu.boot(it) }; null
+        }
+        if (err == null) onDismiss() else message = err
+      } finally { busy = false }
     }
   }
-  val multiPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-    if (uris.isNotEmpty()) scope.launch {
-      var lastErr: String? = null
-      uris.forEach { uri -> emu.importUri(uri)?.let { err -> lastErr = err } }
-      message = lastErr ?: "${uris.size} Firmware-Datei(en) importiert."
-      if (lastErr == null) onDismiss()
+  val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+    if (uris.isNotEmpty() && !busy) {
+      busy = true
+      job = scope.launch {
+        var ok = 0; var bad = 0
+        try {
+          uris.forEachIndexed { i, uri ->
+            message = "Import ${i + 1}/${uris.size}"
+            if (emu.importUri(uri, bootAfter = false) == null) ok++ else bad++
+          }
+        } finally { busy = false; message = "$ok importiert · $bad Fehler"; tab = SourceTab.INSTALLED; selected = 0 }
+      }
     }
   }
-
+  val pending = cards.mapNotNull { it.catalog }.filter { e -> state.installed.none { it.source == "catalog:${e.id}" && it.version == e.version } }
+  fun downloadAll() {
+    val batch = pending.toList(); confirm = false
+    if (busy || batch.isEmpty()) return
+    busy = true
+    job = scope.launch {
+      var ok = 0; var bad = 0
+      try {
+        batch.forEachIndexed { i, e ->
+          message = "Download ${i + 1}/${batch.size} · ${e.name}"
+          if (emu.installFromCatalog(e, bootAfter = false) == null) ok++ else bad++
+        }
+      } finally { busy = false; message = "$ok geladen · $bad Fehler" }
+    }
+  }
   LaunchedEffect(refresh) {
-    failure = null; entries = null
-    try { entries = Catalog.fetch() } catch (e: Exception) { failure = "Katalog nicht erreichbar: ${e.message}" }
+    failure = null
+    try { entries = Catalog.fetch() } catch (e: CancellationException) { throw e } catch (e: Exception) { failure = "Katalog offline" }
   }
-
-  val cards = remember(state.installed, entries, tab, category, query) {
-    buildCards(state.installed, entries, tab, category, query, state.current?.id)
-  }
-  LaunchedEffect(cards.size, tab, category, query) {
-    if (selected >= cards.size) selected = (cards.size - 1).coerceAtLeast(0)
-    if (cards.isEmpty()) selected = 0
-  }
-
-  DisposableEffect(pad, cards, tab, category, selected) {
+  BackHandler { if (confirm) confirm = false else if (searching) searching = false else close() }
+  val latestMove by androidx.compose.runtime.rememberUpdatedState<(Int) -> Unit>({ move(it) })
+  val latestFilter by androidx.compose.runtime.rememberUpdatedState<(Int) -> Unit>({ filter(it) })
+  val latestTab by androidx.compose.runtime.rememberUpdatedState<(Int) -> Unit>({ switch(it) })
+  val latestAccept by androidx.compose.runtime.rememberUpdatedState<() -> Unit>({ if (confirm) downloadAll() else activate() })
+  val latestBack by androidx.compose.runtime.rememberUpdatedState<() -> Unit>({ if (confirm) confirm = false else if (searching) searching = false else close() })
+  DisposableEffect(pad) {
     pad.libraryMode = true
-    pad.libraryMove = { delta -> if (cards.isNotEmpty()) selected = (selected + delta).coerceIn(0, cards.lastIndex) }
-    pad.libraryFilter = { delta -> category = cycleCategory(category, delta) }
-    pad.libraryTab = { delta -> tab = cycleTab(tab, delta) }
-    pad.libraryAccept = {
-      cards.getOrNull(selected)?.let { card ->
-        scope.launch {
-          message = activateCard(emu, card)
-          if (message == null) onDismiss()
-        }
-      }
-    }
-    pad.libraryBack = onDismiss
-    onDispose {
-      pad.libraryMode = false
-      pad.libraryMove = {}
-      pad.libraryFilter = {}
-      pad.libraryTab = {}
-      pad.libraryAccept = {}
-      pad.libraryBack = {}
-    }
+    pad.releaseAll()
+    pad.libraryMove = { latestMove(it) }; pad.libraryFilter = { latestFilter(it) }; pad.libraryTab = { latestTab(it) }
+    pad.libraryAccept = { latestAccept() }; pad.libraryBack = { latestBack() }
+    onDispose { pad.releaseAll(); pad.libraryMode = false; pad.libraryMove = {}; pad.libraryFilter = {}; pad.libraryTab = {}; pad.libraryAccept = {}; pad.libraryBack = {} }
   }
-
-  Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF101114)) {
-    Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 14.dp)) {
-      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Column {
-          Text("Firmware-Bibliothek", style = MaterialTheme.typography.headlineSmall, color = Color(0xFFE8F3DF), fontWeight = FontWeight.Bold)
-          Text("M300-Modus · Links/Rechts wählen · L1/R1 Kategorie · Hoch/Runter Bereiche", color = Color(0xFFAFC9A0), style = MaterialTheme.typography.bodyMedium)
-        }
-        OutlinedButton(onClick = onDismiss) { Text("Schließen") }
-      }
-      Spacer(Modifier.height(14.dp))
-      SourceTabs(tab = tab, onSelect = { tab = it })
-      Spacer(Modifier.height(10.dp))
-      CategoryTabs(category = category, onSelect = { category = it })
-      Spacer(Modifier.height(12.dp))
-      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedButton(onClick = { singlePicker.launch(arrayOf("*/*")) }) { Text("1 Datei") }
-        OutlinedButton(onClick = { multiPicker.launch(arrayOf("*/*")) }) { Text("Mehrere laden") }
-        if (tab != SourceTab.INSTALLED) {
-          OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            singleLine = true,
-            label = { Text("Suche") },
-            modifier = Modifier.weight(1f),
-          )
-          OutlinedButton(enabled = busyId == null, onClick = { refresh++ }) { Text("Aktualisieren") }
-        } else {
+  Surface(Modifier.fillMaxSize(), color = Color(0xFF101714)) {
+    BoxWithConstraints(Modifier.fillMaxSize().padding(6.dp)) {
+      val compact = maxHeight < 300.dp
+      val small = if (compact) 11.sp else 13.sp
+      val normal = if (compact) 14.sp else 16.sp
+      val h = if (compact) 29.dp else 36.dp
+      Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+          Text("HEXENWERK", color = Color(0xFFB8DBA3), fontSize = normal, fontWeight = FontWeight.Bold)
           Spacer(Modifier.weight(1f))
+          SourceTab.entries.forEach { s -> Chip(s.label, s == tab, h, small) { if (!busy) { tab = s; selected = 0; query = "" } } }
+          Chip("×", false, h, normal) { close() }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+          Text("LB", color = Color.Gray, fontSize = small)
+          FirmwareCategory.entries.forEach { c -> Chip(c.label, c == category, h, small) { if (!busy) { category = c; selected = 0 } } }
+          Text("RB", color = Color.Gray, fontSize = small)
+          Spacer(Modifier.weight(1f))
+          Chip("Import", false, h, small) { if (!busy) picker.launch(arrayOf("*/*")) }
+          if (tab != SourceTab.INSTALLED) {
+            Chip("Alle laden", false, h, small) { if (!busy && pending.isNotEmpty()) confirm = true }
+            Chip("Suche", searching, h, small) { searching = !searching }
+            Chip("↻", false, h, normal) { if (!busy) refresh++ }
+          }
+        }
+        if (searching && tab != SourceTab.INSTALLED) OutlinedTextField(query, { query = it; selected = 0 }, singleLine = true, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Firmware suchen") })
+        if (card == null) {
+          Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Text(emptyMessage(tab, entries, failure), fontSize = normal) }
+        } else {
+          Row(Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Chip("‹", false, h, normal) { move(-1) }
+            Box(Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(8.dp)).background(Color(0xFF080D0A)), contentAlignment = Alignment.Center) {
+              FirmwarePreview(card, context.filesDir, Modifier.fillMaxSize())
+            }
+            Column(Modifier.weight(1.05f).fillMaxSize().verticalScroll(rememberScrollState()).padding(4.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+              Text(card.name, fontSize = if (compact) 19.sp else 24.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+              Text("${card.category.label} · ${card.version} · ${index + 1}/${cards.size}", color = Color(0xFFA8D99B), fontSize = small)
+              if (card.author.isNotBlank()) Text(card.author, fontSize = small)
+              Text(card.about.ifBlank { "Keine Beschreibung" }, fontSize = small, maxLines = 5, overflow = TextOverflow.Ellipsis)
+            }
+            Chip("›", false, h, normal) { move(1) }
+          }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          Text(if (message.isNotBlank()) message else failure ?: "← → wählen · ↑ ↓ Bereich · A laden · B zurück", modifier = Modifier.weight(1f), fontSize = small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+          if (busy) Chip("Abbrechen", false, h, small) { job?.cancel() }
+          else if (card != null) Chip(if (card.updateAvailable) "A · Update" else if (card.installed != null) "A · Starten" else "A · Download", true, h, normal) { activate() }
         }
       }
-      message?.let { Text(it, color = Color(0xFFFFB4AB), modifier = Modifier.padding(top = 8.dp)) }
-      failure?.let { Text(it, color = Color(0xFFFFB4AB), modifier = Modifier.padding(top = 8.dp)) }
-      Spacer(Modifier.height(12.dp))
-
-      if (cards.isEmpty()) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-          Text(emptyMessage(tab, entries, failure), color = Color.LightGray, style = MaterialTheme.typography.titleMedium)
-        }
-      } else {
-        val card = cards[selected]
-        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-          PreviewRail(
-            cards = cards,
-            selected = selected,
-            onSelect = { selected = it },
-            modifier = Modifier.width(280.dp).fillMaxSize(),
-          )
-          MainCard(
-            card = card,
-            busy = busyId == card.id,
-            onPrev = { selected = (selected - 1).coerceAtLeast(0) },
-            onNext = { selected = (selected + 1).coerceAtMost(cards.lastIndex) },
-            onAction = {
-              scope.launch {
-                busyId = card.id
-                message = activateCard(emu, card)
-                busyId = null
-                if (message == null) onDismiss()
-              }
-            },
-            indexText = "${selected + 1} / ${cards.size}",
-            modifier = Modifier.weight(1f).fillMaxSize(),
-          )
-        }
-      }
     }
   }
+  if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text("${pending.size} Firmwares laden?") }, text = { Text("Nur die aktuelle Auswahl. WLAN empfohlen; mehrere hundert MB möglich. Keine Firmware wird automatisch gestartet.") }, confirmButton = { TextButton(onClick = { downloadAll() }) { Text("Laden") } }, dismissButton = { TextButton(onClick = { confirm = false }) { Text("Abbrechen") } })
 }
 
-private suspend fun activateCard(emu: Emu, card: FirmwareCard): String? =
-  when {
-    card.installed != null -> { emu.boot(card.installed); null }
-    card.catalog != null -> emu.installFromCatalog(card.catalog)
-    else -> "Keine Firmware auswählbar"
-  }
-
 @Composable
-private fun SourceTabs(tab: SourceTab, onSelect: (SourceTab) -> Unit) {
-  Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-    SourceTab.entries.forEach { item ->
-      val active = item == tab
-      Box(
-        Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(if (active) Color(0xFF2E4635) else Color(0xFF1A1D21))
-          .border(1.dp, if (active) Color(0xFF9CDC91) else Color(0xFF30353C), RoundedCornerShape(14.dp))
-          .clickable { onSelect(item) }.padding(vertical = 16.dp),
-        contentAlignment = Alignment.Center,
-      ) {
-        Text(item.label, color = if (active) Color(0xFFE7F4DF) else Color(0xFFBFC7C2), style = MaterialTheme.typography.titleMedium)
-      }
-    }
+private fun Chip(label: String, active: Boolean, height: androidx.compose.ui.unit.Dp, font: androidx.compose.ui.unit.TextUnit, click: () -> Unit) {
+  val shape = RoundedCornerShape(6.dp)
+  Box(Modifier.height(height).clip(shape).background(if (active) Color(0xFF33583C) else Color(0xFF202A24)).border(1.dp, if (active) Color(0xFF9CDC91) else Color(0xFF4A5D4D), shape).clickable(onClick = click).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+    Text(label, color = Color(0xFFE7F4DF), fontSize = font, maxLines = 1)
   }
 }
 
 @Composable
-private fun CategoryTabs(category: FirmwareCategory, onSelect: (FirmwareCategory) -> Unit) {
-  LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-    itemsIndexed(FirmwareCategory.entries) { _, item ->
-      val active = item == category
-      Box(
-        Modifier.clip(RoundedCornerShape(12.dp)).background(if (active) Color(0xFF8ABF72) else Color(0xFF181B1E))
-          .border(1.dp, if (active) Color(0xFFBCE8A5) else Color(0xFF2E3338), RoundedCornerShape(12.dp))
-          .clickable { onSelect(item) }.padding(horizontal = 14.dp, vertical = 10.dp),
-      ) { Text(item.label, color = if (active) Color(0xFF142015) else Color(0xFFD0D5D1), style = MaterialTheme.typography.titleSmall) }
-    }
+private fun FirmwarePreview(card: FirmwareCard, dir: java.io.File, modifier: Modifier) {
+  val localId = card.installed?.id?.takeUnless { card.updateAvailable }
+  val bitmap by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, card.id, localId) {
+    value = null
+    value = withContext(Dispatchers.IO) { localId?.let { android.graphics.BitmapFactory.decodeFile(java.io.File(dir, "previews/$it.png").path) } }
   }
-}
-
-@Composable
-private fun PreviewRail(cards: List<FirmwareCard>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
-  Column(modifier.clip(RoundedCornerShape(20.dp)).background(Color(0xFF15181B)).padding(12.dp)) {
-    Text("Firmware", color = Color(0xFFE5ECE2), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 10.dp))
-    cards.forEachIndexed { index, card ->
-      val active = index == selected
-      Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if (active) Color(0xFF243128) else Color(0xFF101215))
-          .border(1.dp, if (active) Color(0xFF9CDC91) else Color(0xFF2A3035), RoundedCornerShape(16.dp))
-          .clickable { onSelect(index) }.padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        PreviewThumb(card, modifier = Modifier.size(width = 72.dp, height = 72.dp))
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-          Text(card.name, color = Color.White, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-          Text(card.category.label, color = Color(0xFFA9D499), style = MaterialTheme.typography.labelMedium)
-          Text(card.version.ifBlank { "ohne Version" }, color = Color(0xFFB8BFBA), style = MaterialTheme.typography.bodySmall, maxLines = 1)
-        }
-      }
-      Spacer(Modifier.height(8.dp))
-    }
-  }
-}
-
-@Composable
-private fun MainCard(card: FirmwareCard, busy: Boolean, onPrev: () -> Unit, onNext: () -> Unit, onAction: () -> Unit, indexText: String, modifier: Modifier = Modifier) {
-  Column(modifier.clip(RoundedCornerShape(22.dp)).background(Color(0xFF171A1E)).border(1.dp, Color(0xFF2C343C), RoundedCornerShape(22.dp)).padding(18.dp)) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-      Column(Modifier.weight(1f)) {
-        Text(card.name, color = Color.White, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        val meta = buildList<String> {
-          add(card.category.label)
-          if (card.version.isNotBlank()) add(card.version)
-          if (card.author.isNotBlank()) add(card.author)
-        }.joinToString(" · ")
-        Text(meta, color = Color(0xFFAFC2B1), style = MaterialTheme.typography.titleMedium)
-      }
-      Text(indexText, color = Color(0xFF9CDC91), style = MaterialTheme.typography.titleMedium)
-    }
-    Spacer(Modifier.height(16.dp))
-    PreviewThumb(card, modifier = Modifier.fillMaxWidth().height(240.dp))
-    Spacer(Modifier.height(16.dp))
-    if (card.current) {
-      Text("Aktiv geladen", color = Color(0xFFBCE8A5), style = MaterialTheme.typography.titleMedium)
-      Spacer(Modifier.height(8.dp))
-    }
-    if (card.updateAvailable) {
-      Text("Im Katalog ist eine neuere Version verfügbar.", color = Color(0xFFFFE082), style = MaterialTheme.typography.bodyLarge)
-      Spacer(Modifier.height(8.dp))
-    }
-    Text(card.about.ifBlank { "Keine Beschreibung vorhanden." }, color = Color(0xFFE0E4E0), style = MaterialTheme.typography.bodyLarge)
-    Spacer(Modifier.height(16.dp))
-    HorizontalDivider(color = Color(0xFF2E343A))
-    Spacer(Modifier.height(16.dp))
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-      OutlinedButton(onClick = onPrev, modifier = Modifier.weight(1f)) { Text("← Links") }
-      Button(onClick = onAction, modifier = Modifier.weight(1.3f), enabled = !busy) {
-        Text(if (busy) "Lädt…" else if (card.installed != null) "Starten" else if (card.updateAvailable) "Update laden" else "Herunterladen")
-      }
-      OutlinedButton(onClick = onNext, modifier = Modifier.weight(1f)) { Text("Rechts →") }
-    }
-    Spacer(Modifier.height(12.dp))
-    Text("Controller: ←/→ wählen · L1/R1 Kategorie · ↑/↓ Bereich · A laden · B schließen", color = Color(0xFF98A49E), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-  }
-}
-
-@Composable
-private fun PreviewThumb(card: FirmwareCard, modifier: Modifier = Modifier) {
-  val colors = when (card.category) {
-    FirmwareCategory.SYNTH -> listOf(Color(0xFF27361E), Color(0xFF5C8D42), Color(0xFFB1E28B))
-    FirmwareCategory.DRUM -> listOf(Color(0xFF35231C), Color(0xFF9F5A3C), Color(0xFFF2B566))
-    FirmwareCategory.FUN -> listOf(Color(0xFF2A1E38), Color(0xFF7D5AC2), Color(0xFFD3B9FF))
-    FirmwareCategory.TOOL -> listOf(Color(0xFF202B37), Color(0xFF4E7AA5), Color(0xFFB5DAFF))
-    FirmwareCategory.ALL -> listOf(Color(0xFF24322B), Color(0xFF567C64), Color(0xFFC3E6C7))
-  }
-  val symbol = when (card.category) {
-    FirmwareCategory.SYNTH -> "SYNTH"
-    FirmwareCategory.DRUM -> "DRUM"
-    FirmwareCategory.FUN -> "FUN"
-    FirmwareCategory.TOOL -> "TOOL"
-    FirmwareCategory.ALL -> "FW"
-  }
-  val initials = card.name.split(' ', '-', '_').filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1).uppercase() }
-  Box(modifier.clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(colors)).border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(22.dp))) {
-    Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.SpaceBetween) {
-      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(symbol, color = Color.White.copy(alpha = .92f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        if (card.installed != null) Text("LOKAL", color = Color(0xFF12210F), modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFBDE59F)).padding(horizontal = 10.dp, vertical = 4.dp))
-      }
-      Text(initials, color = Color.White, style = MaterialTheme.typography.displayLarge, fontWeight = FontWeight.Black)
-      Text(card.name, color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-    }
+  if (bitmap != null) Image(bitmap!!.asImageBitmap(), contentDescription = "Gespeicherter Firmware-Bildschirm", modifier = modifier, contentScale = ContentScale.Fit)
+  else Column(modifier.padding(8.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+    Text(card.name, color = Color(0xFFA8D99B), fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 2, textAlign = TextAlign.Center)
+    Text("Noch kein Bildschirmfoto", color = Color.Gray, fontSize = 11.sp, textAlign = TextAlign.Center)
+    Text("Nach dem ersten Spielen gespeichert", color = Color.Gray, fontSize = 10.sp, textAlign = TextAlign.Center)
   }
 }
 
@@ -351,7 +258,7 @@ private fun buildCards(installed: List<Installed>, entries: List<CatalogEntry>?,
         version = it.version,
         author = it.author,
         about = "Lokal installiert",
-        category = guessCategory(it.name, it.author),
+        category = guessCategory(it.name, entries?.firstOrNull { e -> it.source == "catalog:${e.id}" || it.name.equals(e.name, true) || it.name.startsWith(e.name + "-", true) }?.about.orEmpty()),
         installed = it,
         current = it.id == currentId,
       )
@@ -365,13 +272,14 @@ private fun buildCards(installed: List<Installed>, entries: List<CatalogEntry>?,
         about = if (it.byo) STOCK_NOTE else it.about,
         category = guessCategory(it.name, it.about),
         catalog = it,
+        installed = installed.firstOrNull { local -> local.source == "catalog:${it.id}" && local.version == it.version },
       )
     }
     SourceTab.UPDATES -> {
       val installedBySource = installed.associateBy { it.source }
       (entries ?: emptyList()).mapNotNull { e ->
         val local = installedBySource["catalog:${e.id}"] ?: return@mapNotNull null
-        val newer = e.version.isNotBlank() && local.version != e.version
+        val newer = e.version.isNotBlank() && installed.none { it.source == "catalog:${e.id}" && it.version == e.version }
         if (!newer) return@mapNotNull null
         FirmwareCard(
           id = e.id,
@@ -395,8 +303,8 @@ private fun buildCards(installed: List<Installed>, entries: List<CatalogEntry>?,
 private fun guessCategory(name: String, about: String): FirmwareCategory {
   val text = (name + " " + about).lowercase()
   return when {
-    listOf("drum", "beat", "rhythm", "percuss", "sequencer").any { it in text } -> FirmwareCategory.DRUM
-    listOf("monitor", "router", "tool", "utility", "midi").any { it in text } -> FirmwareCategory.TOOL
+    listOf("drum machine", "drum synth", "drum kit", "drum sequencer", "beat machine", "percussion").any { it in text } -> FirmwareCategory.DRUM
+    listOf("midi monitor", "midi router", "utility", "midimon").any { it in text } -> FirmwareCategory.TOOL
     listOf("fun", "toy", "trio", "omni", "jazz", "game", "play").any { it in text } -> FirmwareCategory.FUN
     else -> FirmwareCategory.SYNTH
   }
@@ -415,7 +323,7 @@ private fun cycleTab(current: SourceTab, delta: Int): SourceTab {
 private fun emptyMessage(tab: SourceTab, entries: List<CatalogEntry>?, failure: String?): String = when {
   failure != null -> failure
   tab != SourceTab.INSTALLED && entries == null -> "Katalog lädt…"
-  tab == SourceTab.INSTALLED -> "Noch keine installierte Firmware vorhanden. Nutze Entdecken oder Mehrere laden."
+  tab == SourceTab.INSTALLED -> "Noch keine installierte Firmware vorhanden. Nutze Entdecken oder Import."
   tab == SourceTab.UPDATES -> "Keine Updates gefunden."
   else -> "Keine passende Firmware gefunden."
 }

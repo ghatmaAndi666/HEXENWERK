@@ -80,7 +80,7 @@ class Gamepad(context: Context, private val ready: () -> Boolean) : InputManager
 
   fun key(event: KeyEvent): Boolean {
     if (!isPadDevice(event) || event.keyCode !in HANDLED) return false
-    if (!enabled && !editMode) return false
+    if (!enabled && !editMode && !libraryMode) return false
     if (event.action == KeyEvent.ACTION_DOWN) {
       if (event.repeatCount == 0) press(event.deviceId, event.keyCode)
     } else if (event.action == KeyEvent.ACTION_UP) up(event.deviceId, event.keyCode)
@@ -105,6 +105,7 @@ class Gamepad(context: Context, private val ready: () -> Boolean) : InputManager
         KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_START -> { libraryAccept(); return }
         KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_BACK -> { releaseAll(); libraryBack(); return }
       }
+      return
     }
     when (code) {
       KeyEvent.KEYCODE_BUTTON_SELECT -> { releaseAll(); keyboard = !keyboard; return }
@@ -142,7 +143,7 @@ class Gamepad(context: Context, private val ready: () -> Boolean) : InputManager
     axisDevice = -1; hatX = 0; hatY = 0; triggers.fill(false)
   }
   fun motion(e: MotionEvent): Boolean {
-    if (!isPad(e.source) || e.action != MotionEvent.ACTION_MOVE || (!enabled && !editMode)) return false
+    if (!isPad(e.source) || e.action != MotionEvent.ACTION_MOVE || (!enabled && !editMode && !libraryMode)) return false
     if (axisDevice != e.deviceId) { if (axisDevice != -1) releaseAll(); axisDevice = e.deviceId }
     fun axis(id: Int): Float {
       val v = e.getAxisValue(id)
@@ -183,7 +184,7 @@ class Gamepad(context: Context, private val ready: () -> Boolean) : InputManager
           val n = repeat[i].step(axes[i], dt)
           if (n != 0) Native.enc((selected + i) % 7, n)
         }
-      } else if (!editMode) releaseAll()
+      } else if (!editMode && !libraryMode) releaseAll()
       if (running) handler.postDelayed(this, 40)
     }
   }
@@ -192,7 +193,19 @@ class Gamepad(context: Context, private val ready: () -> Boolean) : InputManager
     val ENCS = listOf("SELECT", "PRESETS", "ALGORITHM", "KNOB 1", "KNOB 2", "KNOB 3", "KNOB 4")
     val DEFAULTS = linkedMapOf(KeyEvent.KEYCODE_BUTTON_Y to 6, KeyEvent.KEYCODE_BUTTON_B to 7, KeyEvent.KEYCODE_BUTTON_A to 8, KeyEvent.KEYCODE_BUTTON_X to 9, KeyEvent.KEYCODE_BUTTON_L1 to 2, KeyEvent.KEYCODE_BUTTON_R1 to 3, KeyEvent.KEYCODE_BUTTON_START to 12)
     val DPAD = setOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN)
-    val NOTES = mapOf(KeyEvent.KEYCODE_BUTTON_Y to 0, KeyEvent.KEYCODE_BUTTON_B to 2, KeyEvent.KEYCODE_BUTTON_A to 4, KeyEvent.KEYCODE_BUTTON_X to 5, KeyEvent.KEYCODE_BUTTON_L1 to 7, KeyEvent.KEYCODE_BUTTON_R1 to 9, KeyEvent.KEYCODE_DPAD_LEFT to 11, KeyEvent.KEYCODE_DPAD_UP to 12, KeyEvent.KEYCODE_DPAD_RIGHT to 13, KeyEvent.KEYCODE_DPAD_DOWN to 14)
+    // Ten ascending pitches; preserve the original pitch set and octave range.
+    val NOTES = linkedMapOf(
+      KeyEvent.KEYCODE_BUTTON_L1 to 0,
+      KeyEvent.KEYCODE_DPAD_UP to 2,
+      KeyEvent.KEYCODE_DPAD_LEFT to 4,
+      KeyEvent.KEYCODE_DPAD_DOWN to 5,
+      KeyEvent.KEYCODE_DPAD_RIGHT to 7,
+      KeyEvent.KEYCODE_BUTTON_X to 9,
+      KeyEvent.KEYCODE_BUTTON_A to 11,
+      KeyEvent.KEYCODE_BUTTON_B to 12,
+      KeyEvent.KEYCODE_BUTTON_Y to 13,
+      KeyEvent.KEYCODE_BUTTON_R1 to 14,
+    )
     val HANDLED = DEFAULTS.keys + DPAD + setOf(KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_BUTTON_L2, KeyEvent.KEYCODE_BUTTON_R2, KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_BUTTON_THUMBL, KeyEvent.KEYCODE_BUTTON_THUMBR, KeyEvent.KEYCODE_BUTTON_MODE, KeyEvent.KEYCODE_BACK)
     fun name(code: Int) = KeyEvent.keyCodeToString(code).removePrefix("KEYCODE_BUTTON_")
   }
