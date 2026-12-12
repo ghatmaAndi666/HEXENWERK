@@ -5,6 +5,13 @@ import android.content.Context
 class Prefs(context: Context) {
   private val p = context.getSharedPreferences("fm1droid", Context.MODE_PRIVATE)
 
+  var orientation: Int
+    get() = p.getInt("orientation",0).coerceIn(0,2)
+    set(v) = p.edit().putInt("orientation",v).apply()
+  var design: Int
+    get() = p.getInt("design",0).coerceIn(0,2)
+    set(v) = p.edit().putInt("design",v).apply()
+
   var mhz: Int
     get() = p.getInt("mhz", DEFAULT_MHZ)
     set(v) = p.edit().putInt("mhz", v).apply()

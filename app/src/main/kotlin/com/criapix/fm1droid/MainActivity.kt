@@ -1,6 +1,12 @@
 package com.criapix.fm1droid
 
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import com.criapix.fm1droid.ui.InstrumentScreen
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -62,7 +68,7 @@ import com.criapix.fm1droid.ui.SettingsSheet
 import com.criapix.fm1droid.ui.PerformanceScreen
 import kotlinx.coroutines.launch
 
-object BuildInfo { const val VERSION = "0.3.0" }
+object BuildInfo { const val VERSION = "0.4.0" }
 
 class MainActivity : ComponentActivity() {
   private val emu: Emu by viewModels()
@@ -98,7 +104,7 @@ class MainActivity : ComponentActivity() {
       override fun onStart(owner: LifecycleOwner) { emu.onStart(); midi.start(); pad.start() }
       override fun onStop(owner: LifecycleOwner) { pad.stop(); midi.stop(); router.releaseAll(); emu.onStop() }
     })
-    setContent { Root(emu, midi, router, haptics, pad) }
+    setContent { Root(emu, midi, router, haptics, pad) { mode -> requestedOrientation = when(mode) { 1 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT; 2 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE; else -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR } } }
     handleIntent(intent)
   }
 
@@ -131,85 +137,75 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun Root(emu: Emu, midi: MidiInput, router: MidiRouter, haptics: Haptics, pad: Gamepad) {
-  MaterialTheme(colorScheme = androidx.compose.material3.darkColorScheme()) {
-    val state by emu.state.collectAsState()
-    val devices by midi.count.collectAsState()
-    var library by remember { mutableStateOf(false) }
-    var settings by remember { mutableStateOf(false) }
-    var performance by remember { mutableStateOf(false) }
-    var midiMap by remember { mutableStateOf(false) }
-    var mapping by remember { mutableStateOf(false) }
-    var menu by remember { mutableStateOf(false) }
+private fun Root(emu: Emu, midi: MidiInput, router: MidiRouter, haptics: Haptics, pad: Gamepad, orient:(Int)->Unit) {
+  MaterialTheme(colorScheme=darkColorScheme(primary=Color(0xFFB8DBA3),surface=Color(0xFF18211B),background=Color(0xFF111714))) {
+    val state by emu.state.collectAsState(); val devices by midi.count.collectAsState()
+    var page by remember { mutableStateOf("home") }
+    var returnPage by remember { mutableStateOf("home") }
+    var settings by remember { mutableStateOf(false) }; var midiMap by remember { mutableStateOf(false) }
+    var orientation by remember { mutableIntStateOf(emu.prefs.orientation) }
+    var design by remember { mutableIntStateOf(emu.prefs.design) }
+    var menuIndex by remember { mutableIntStateOf(0) }
+    val items=listOf("Spielen","Firmware","Controller","Downloads","Performance","Design","MIDI","System")
+    fun go(dest:String){returnPage=if(page=="instrument")"instrument" else "home";page=dest}
+    fun activate(i:Int){when(i){0->if(state.current!=null)page="instrument" else go("library");1->go("library");2->go("mapping");3->go("downloads");4->go("performance");5->go("design");6->midiMap=true;7->settings=true}}
+    LaunchedEffect(orientation){orient(orientation)}
+    BackHandler(enabled=page=="instrument" || page=="design"){page="home"}
     SideEffect {
-      pad.openLibrary = { library = true }
-      pad.openMapping = { mapping = true }
-      pad.editMode = mapping
-      pad.setPanelEnabled(!library && !settings && !performance && !midiMap && !menu && !mapping)
+      pad.openLibrary={go("library")};pad.openMapping={go("mapping")};pad.openHome={page="home"};pad.closeMapping={page=returnPage};pad.editMode=page=="mapping"
+      pad.setPanelEnabled(page=="instrument" && !settings && !midiMap)
     }
-    LaunchedEffect(state.needsLibrary) { if (state.needsLibrary) library = true }
-
-    if (library) {
-      LibrarySheet(emu, pad) { library = false }
-      return@MaterialTheme
+    val homeActive=page=="home" && !settings && !midiMap
+    val latestActivate by rememberUpdatedState<(Int)->Unit>({activate(it)})
+    val latestIndex by rememberUpdatedState(menuIndex)
+    val latestCurrent by rememberUpdatedState(state.current)
+    val homeCols=if(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp > androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp)4 else 2
+    val latestCols by rememberUpdatedState(homeCols)
+    DisposableEffect(homeActive){
+      if(homeActive){pad.releaseAll();pad.libraryMode=true;pad.libraryMove={d->menuIndex=(menuIndex+d+items.size)%items.size};pad.libraryTab={d->menuIndex=(menuIndex+d*latestCols+items.size)%items.size};pad.libraryFilter={d->menuIndex=(menuIndex+d+items.size)%items.size};pad.libraryAccept={latestActivate(latestIndex)};pad.libraryBack={if(latestCurrent!=null)page="instrument"}}
+      onDispose{if(homeActive){pad.releaseAll();pad.libraryMode=false;pad.libraryMove={};pad.libraryTab={};pad.libraryFilter={};pad.libraryAccept={};pad.libraryBack={}}}
     }
-    if (performance) {
-      PerformanceScreen(emu) { performance = false }
-      return@MaterialTheme
-    }
-    if (mapping) {
-      GamepadScreen(pad) { pad.cancelLearn(); mapping = false }
-      return@MaterialTheme
-    }
-    var anchor by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    Column(Modifier.fillMaxSize().background(Color(0xFF18191B)).windowInsetsPadding(WindowInsets.displayCutout)) {
-      Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 3.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text("HEXENWERK", Modifier.clickable { performance = true }, color = Color(0xFFB8DBA3), style = MaterialTheme.typography.titleSmall)
-        Text(if (pad.connected == 0) "Kein Gamepad" else "● Gamepad: ${pad.connected}", color = if (pad.connected > 0) Color(0xFF9CDC91) else Color.LightGray, style = MaterialTheme.typography.labelSmall)
-        Text(if (pad.keyboard) "KLAVIATUR · Okt ${pad.octave + 1}" else "STEUERUNG · ${Gamepad.ENCS[pad.selected]}", color = Color(0xFFB8DBA3), style = MaterialTheme.typography.labelSmall)
-        Text("${state.mhz}MHz · ${state.starvedPerSec}/s", Modifier.clickable { performance = true }.padding(3.dp), color = if (state.starvedPerSec > 0) Color(0xFFFFB4AB) else Color(0xFFB8DBA3), style = MaterialTheme.typography.labelSmall)
-        Text("Firmware", Modifier.clickable { library = true }.padding(6.dp), color = Color.White, style = MaterialTheme.typography.titleSmall)
-        Text("Gamepad", Modifier.clickable { mapping = true }.padding(6.dp), color = Color.White, style = MaterialTheme.typography.titleSmall)
-      }
-      Box(Modifier.weight(1f).fillMaxWidth()) {
-      // the panel keeps clear of the camera cut-out; the leftover strip is the panel's own backdrop
-      Box(Modifier.fillMaxSize()) {
-        PanelScreen(displayFps = state.displayFps, previewId = state.current?.id?.takeUnless { state.booting }, initialPot = emu.prefs.pot.toFloat(), onPot = emu::savePot, haptics = haptics, onAnchor = { x, y -> anchor = androidx.compose.ui.geometry.Offset(x, y) })
-
-        // floating menu: in a free spot of the layout, never over a control
-        Box(Modifier.offset { androidx.compose.ui.unit.IntOffset((anchor.x - with(density) { 20.dp.toPx() }).toInt(), (anchor.y - with(density) { 20.dp.toPx() }).toInt()) }) {
-          Box(
-            Modifier.size(40.dp).clip(CircleShape).background(Color(0x66000000)).clickable { menu = true },
-            contentAlignment = Alignment.Center,
-          ) { Text("⋮", color = Color.White) }
-          DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(text = { Text("Firmwares") }, onClick = { menu = false; library = true })
-            DropdownMenuItem(text = { Text("MIDI-Steuerung") }, onClick = { menu = false; midiMap = true })
-            DropdownMenuItem(text = { Text("Leistung") }, onClick = { menu = false; performance = true })
-            DropdownMenuItem(text = { Text("Einstellungen") }, onClick = { menu = false; settings = true })
-            DropdownMenuItem(
-              enabled = false,
-              text = { Text("${"%.2f".format(state.speed)}× · ${state.starvedPerSec} Aussetzer/s · MIDI: $devices") },
-              onClick = {},
-            )
+    Surface(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout),color=Color(0xFF111714)){
+      when(page){
+        "library","downloads"->LibrarySheet(emu,pad,discoverFirst=page=="downloads",onLaunch={page="instrument"}){page=returnPage}
+        "mapping"->GamepadScreen(pad){pad.cancelLearn();page=returnPage}
+        "performance"->PerformanceScreen(emu){page=returnPage}
+        "design"->Column(Modifier.fillMaxSize().padding(10.dp)){
+          Text("Design",style=MaterialTheme.typography.titleLarge)
+          Row{listOf("Auto","Hoch","Quer").forEachIndexed{i,n->TextButton(onClick={orientation=i;emu.prefs.orientation=i}){Text(if(orientation==i)"● $n" else n)}}}
+          listOf("HEXENWERK","Originalpanel","Nur Display").forEachIndexed{i,n->TextButton(onClick={design=i;emu.prefs.design=i}){Text(if(design==i)"● $n" else n)}}
+          TextButton(onClick={page=returnPage}){Text("Fertig")}
+        }
+        "instrument"->Column(Modifier.fillMaxSize()){
+          Row(Modifier.fillMaxWidth().padding(3.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
+            Text("HW",Modifier.clickable{page="home"}.padding(4.dp),color=Color(0xFFB8DBA3))
+            Text(if(pad.keyboard)"SPIEL · Okt ${pad.octave+1}" else "STEUERUNG",Modifier.clickable{pad.toggleMode()}.padding(3.dp),style=MaterialTheme.typography.labelSmall,color=Color(0xFFB8DBA3))
+            Text("${state.mhz}MHz",Modifier.clickable{go("performance")},style=MaterialTheme.typography.labelSmall)
+            Text("FW",Modifier.clickable{go("library")}.padding(4.dp))
+            Text("PAD",Modifier.clickable{go("mapping")}.padding(4.dp))
+          }
+          Box(Modifier.weight(1f).fillMaxWidth()){
+            if(design==1)PanelScreen(displayFps=state.displayFps,previewId=state.current?.id?.takeUnless{state.booting},initialPot=emu.prefs.pot.toFloat(),onPot=emu::savePot,haptics=haptics)
+            else InstrumentScreen(emu,pad,Modifier.fillMaxSize(),lcdOnly=design==2)
+            if(state.booting)Text("Firmware startet…",Modifier.align(Alignment.Center))
+            state.autoNotice?.let{Text(it,Modifier.align(Alignment.BottomCenter).background(Color(0xDD000000)).clickable{emu.clearNotice()}.padding(4.dp),color=Color(0xFFFFE082),style=MaterialTheme.typography.labelSmall)}
+            state.error?.let{Text(it,Modifier.align(Alignment.BottomCenter).background(Color(0xDD000000)).clickable{emu.clearError()}.padding(4.dp),color=Color(0xFFFFB4AB))}
+          }
+        }
+        else -> BoxWithConstraints(Modifier.fillMaxSize().padding(8.dp)){
+          val cols=if(maxWidth>maxHeight) 4 else 2
+          Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(4.dp)){
+            Text("HEXENWERK FM",color=Color(0xFFB8DBA3),style=MaterialTheme.typography.titleLarge)
+            Text("M300 · ${pad.connected} Gamepad · ${state.current?.name ?: "Keine Firmware"}",style=MaterialTheme.typography.labelSmall,maxLines=1)
+            items.chunked(cols).forEachIndexed{r,row->Row(Modifier.weight(1f).fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+              row.forEachIndexed{c,item->val i=r*cols+c;Box(Modifier.weight(1f).fillMaxHeight().clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp)).background(if(i==menuIndex)Color(0xFF38553C) else Color(0xFF202A24)).clickable{menuIndex=i;activate(i)},contentAlignment=Alignment.Center){Text(item,style=MaterialTheme.typography.titleSmall)}}
+            }}
+            Text("← → ↑ ↓ wählen · A öffnen",style=MaterialTheme.typography.labelSmall,color=Color(0xFFB8DBA3))
           }
         }
       }
-      if (state.booting) Text("Firmware startet…", color = Color.White, modifier = Modifier.align(Alignment.Center))
-      state.autoNotice?.let {
-        Text(
-          it, color = Color(0xFFFFE082),
-          modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp).clip(CircleShape)
-            .background(Color(0xCC000000)).clickable { emu.clearNotice() }.padding(horizontal = 16.dp, vertical = 8.dp),
-        )
-      }
-      state.error?.let {
-        Text(it, color = Color(0xFFFF8A80), modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp).clickable { emu.clearError() })
-      }
     }
-    }
-    if (settings) SettingsSheet(emu) { settings = false }
-    if (midiMap) MidiMapSheet(router, emu.prefs, devices) { midiMap = false }
+    if(settings)SettingsSheet(emu){settings=false}
+    if(midiMap)MidiMapSheet(router,emu.prefs,devices){midiMap=false}
   }
 }

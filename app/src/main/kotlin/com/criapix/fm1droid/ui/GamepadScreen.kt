@@ -1,5 +1,4 @@
 package com.criapix.fm1droid.ui
-
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -8,58 +7,32 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.criapix.fm1droid.Gamepad
-
-@Composable
-fun GamepadScreen(pad: Gamepad, close: () -> Unit) {
+@Composable fun GamepadScreen(pad: Gamepad, close: () -> Unit) {
   BackHandler { close() }
-  Surface(Modifier.fillMaxSize(), color = Color(0xFF151B17)) {
-    Column(Modifier.fillMaxSize().padding(12.dp)) {
-      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-        Text("HEXENWERK · Gamepad", style = MaterialTheme.typography.titleMedium)
-        Text("${pad.connected} verbunden")
-        TextButton(onClick = pad::reset) { Text("Standard") }
-        TextButton(onClick = close) { Text("Fertig") }
+  var play by remember { mutableStateOf(true) }
+  Surface(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().padding(8.dp)) {
+      Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
+        Text("Controller · ${pad.connected}",Modifier.weight(1f)); TextButton(onClick=close){Text("Fertig")}
       }
-      Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-          Text("Tastenbelegung", style = MaterialTheme.typography.titleSmall)
-          pad.mapping.forEach { (code, id) ->
-            var menu by remember(code) { mutableStateOf(false) }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-              Text(Gamepad.name(code))
-              Box {
-                TextButton(onClick = { menu = true }) { Text(if (id < 0) "Aus" else "${id} · ${Gamepad.NAMES[id]}") }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                  (-1..13).forEach { target ->
-                    DropdownMenuItem(text = { Text(if (target < 0) "Aus" else "$target · ${Gamepad.NAMES[target]}") }, onClick = { pad.bind(code, target); menu = false })
-                  }
-                }
-              }
-            }
-          }
+      Row { Button(onClick={play=true},enabled=!play){Text("Spiel")}; Spacer(Modifier.width(6.dp)); Button(onClick={play=false},enabled=play){Text("Steuerung")}; TextButton(onClick=pad::reset){Text("Reset")}}
+      Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+        if(play) Row { TextButton(onClick={pad.profile(false)}){Text("8 Töne")}; TextButton(onClick={pad.profile(true)}){Text("10 Töne")}}
+        val map=if(play) pad.playMap else pad.controlMap
+        Gamepad.BUTTONS.forEach { code ->
+          MappingRow(Gamepad.name(code),Gamepad.ACTIONS[map[code] ?: -1] ?: "Aus",Gamepad.ACTIONS.toList()){pad.bindMode(play,code,it)}
+          if((map[code] ?: -1) in 0..13){val triggers=if(play)pad.playTriggers else pad.controlTriggers;val types=listOf(0 to "Halten",1 to "Antippen (100 ms)",2 to "Virtuell halten / lösen");MappingRow("  Auslösung",types[triggers[code] ?: 0].second,types){pad.bindTrigger(play,code,it)}}
         }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-          Text("Gamepad-Learn", style = MaterialTheme.typography.titleSmall)
-          var target by remember { mutableStateOf(6) }
-          var menu by remember { mutableStateOf(false) }
-          Box {
-            OutlinedButton(onClick = { menu = true }) { Text("Ziel: $target · ${Gamepad.NAMES[target]}") }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-              Gamepad.NAMES.forEachIndexed { i, name -> DropdownMenuItem(text = { Text("$i · $name") }, onClick = { target = i; menu = false }) }
-            }
-          }
-          Button(onClick = { if (pad.learning == null) pad.learn(target) else pad.cancelLearn() }) { Text(if (pad.learning == null) "Taste lernen" else "Jetzt Y/B/A/X/L1/R1/Start drücken · Abbrechen") }
-          Text("L2/R2: Regler wählen · Select: Klaviatur/Steuerung · L3: Firmware · R3: Mapping", style = MaterialTheme.typography.bodySmall)
-          Spacer(Modifier.height(8.dp))
-          Text("Noten: L1 · ↑ · ← · ↓ · → · X · A · B · Y · R1", style = MaterialTheme.typography.bodySmall)
-          Text("Sticks: hoch/rechts = mehr, runter/links = weniger. Je weiter ausgelenkt, desto schneller. Klaviatur: L2/R2 ändern Oktave.", style = MaterialTheme.typography.bodySmall)
-          Spacer(Modifier.height(8.dp))
-          Text("Tasten-Learn gilt im Steuerungsmodus. Die vier Stickachsen steuern den gewählten Encoder und die drei folgenden. Firmware-Menü: Steuerkreuz und LB/RB. Mapping per Touch.", style = MaterialTheme.typography.bodySmall)
-        }
+        val axes=if(play) pad.playAxes else pad.controlAxes
+        axes.forEachIndexed { i,a -> MappingRow(Gamepad.AXIS_NAMES[i],Gamepad.ENCS.getOrNull(a) ?: "Aus",listOf(-1 to "Aus")+Gamepad.ENCS.mapIndexed{j,n->j to n}){pad.bindAxis(play,i,it)} }
+        Text("SELECT: nur Moduswechsel · L3: Firmware · R3: Mapping. REC sendet Drücken/Loslassen; Aufnahmeverhalten bestimmt die Firmware.")
       }
     }
   }
+}
+@Composable private fun MappingRow(name:String,value:String,options:List<Pair<Int,String>>,change:(Int)->Unit){
+  var open by remember { mutableStateOf(false) }
+  Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text(name,Modifier.weight(1f));Box{TextButton(onClick={open=true}){Text(value)};DropdownMenu(expanded=open,onDismissRequest={open=false}){options.forEach{(id,label)->DropdownMenuItem(text={Text(label)},onClick={change(id);open=false})}}}}
 }

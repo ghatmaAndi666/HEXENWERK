@@ -123,8 +123,7 @@ class Emu(app: Application) : AndroidViewModel(app) {
 
   suspend fun installFromCatalog(e: CatalogEntry, bootAfter: Boolean = true): String? =
     try {
-      val url = e.url ?: error("Keine Downloadadresse")
-      val bytes = Catalog.download(url)
+      val bytes = Catalog.downloadEntry(e)
       install(bytes, e.name, e.version, e.author, "catalog:${e.id}", bootAfter)
     } catch (ex: kotlinx.coroutines.CancellationException) { throw ex } catch (ex: Exception) {
       ex.message ?: "download failed"

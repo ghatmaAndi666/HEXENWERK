@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -87,11 +88,11 @@ private val STOCK_NOTE =
   "Originale M-VAVE-Firmware. Startet mit Emulator-Bank; für mehr Sounds kann ein DX7-SYX geladen werden."
 
 @Composable
-fun LibrarySheet(emu: Emu, pad: Gamepad, onDismiss: () -> Unit) {
+fun LibrarySheet(emu: Emu, pad: Gamepad, discoverFirst:Boolean=false, onLaunch:()->Unit= {}, onDismiss: () -> Unit) {
   val state by emu.state.collectAsState()
   val scope = rememberCoroutineScope()
   val context = LocalContext.current
-  var tab by remember { mutableStateOf(if (state.installed.isEmpty()) SourceTab.DISCOVER else SourceTab.INSTALLED) }
+  var tab by remember { mutableStateOf(if (discoverFirst || state.installed.isEmpty()) SourceTab.DISCOVER else SourceTab.INSTALLED) }
   var category by remember { mutableStateOf(FirmwareCategory.ALL) }
   var message by remember { mutableStateOf("") }
   var query by remember { mutableStateOf("") }
@@ -118,10 +119,10 @@ fun LibrarySheet(emu: Emu, pad: Gamepad, onDismiss: () -> Unit) {
     busy = true
     job = scope.launch {
       try {
-        val err = if (c.catalog != null && (c.installed == null || c.updateAvailable)) emu.installFromCatalog(c.catalog) else {
+        val err = if (c.catalog != null && (c.installed == null || c.updateAvailable)) { if(c.catalog.url == null) "Kein geprüftes Herstellerpaket verfügbar" else emu.installFromCatalog(c.catalog) } else {
           c.installed?.let { emu.boot(it) }; null
         }
-        if (err == null) onDismiss() else message = err
+        if (err == null) onLaunch() else message = err
       } finally { busy = false }
     }
   }
@@ -139,7 +140,7 @@ fun LibrarySheet(emu: Emu, pad: Gamepad, onDismiss: () -> Unit) {
       }
     }
   }
-  val pending = cards.mapNotNull { it.catalog }.filter { e -> state.installed.none { it.source == "catalog:${e.id}" && it.version == e.version } }
+  val pending = (if(tab==SourceTab.INSTALLED) emptyList() else cards).mapNotNull { it.catalog }.filter { e -> e.url != null && state.installed.none { it.source == "catalog:${e.id}" && it.version == e.version } }
   fun downloadAll() {
     val batch = pending.toList(); confirm = false
     if (busy || batch.isEmpty()) return
@@ -156,7 +157,7 @@ fun LibrarySheet(emu: Emu, pad: Gamepad, onDismiss: () -> Unit) {
   }
   LaunchedEffect(refresh) {
     failure = null
-    try { entries = Catalog.fetch() } catch (e: CancellationException) { throw e } catch (e: Exception) { failure = "Katalog offline" }
+    try { entries = Catalog.fetch(context.filesDir) } catch (e: CancellationException) { throw e } catch (e: Exception) { failure = "Katalog offline" }
   }
   BackHandler { if (confirm) confirm = false else if (searching) searching = false else close() }
   val latestMove by androidx.compose.runtime.rememberUpdatedState<(Int) -> Unit>({ move(it) })
@@ -178,13 +179,13 @@ fun LibrarySheet(emu: Emu, pad: Gamepad, onDismiss: () -> Unit) {
       val normal = if (compact) 14.sp else 16.sp
       val h = if (compact) 29.dp else 36.dp
       Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth().then(if(maxWidth < 480.dp) Modifier.horizontalScroll(rememberScrollState()) else Modifier), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
           Text("HEXENWERK", color = Color(0xFFB8DBA3), fontSize = normal, fontWeight = FontWeight.Bold)
           Spacer(Modifier.weight(1f))
           SourceTab.entries.forEach { s -> Chip(s.label, s == tab, h, small) { if (!busy) { tab = s; selected = 0; query = "" } } }
           Chip("×", false, h, normal) { close() }
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth().then(if(maxWidth < 480.dp) Modifier.horizontalScroll(rememberScrollState()) else Modifier), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
           Text("LB", color = Color.Gray, fontSize = small)
           FirmwareCategory.entries.forEach { c -> Chip(c.label, c == category, h, small) { if (!busy) { category = c; selected = 0 } } }
           Text("RB", color = Color.Gray, fontSize = small)
@@ -209,15 +210,17 @@ fun LibrarySheet(emu: Emu, pad: Gamepad, onDismiss: () -> Unit) {
               Text(card.name, fontSize = if (compact) 19.sp else 24.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
               Text("${card.category.label} · ${card.version} · ${index + 1}/${cards.size}", color = Color(0xFFA8D99B), fontSize = small)
               if (card.author.isNotBlank()) Text(card.author, fontSize = small)
+              card.catalog?.repo?.takeIf { it.startsWith("https://github.com/") }?.let { repo -> Text("Entwickler / Quelle ↗", Modifier.clickable { runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(repo))) } }, fontSize=small, color=Color(0xFFA8D99B)) }
               Text(card.about.ifBlank { "Keine Beschreibung" }, fontSize = small, maxLines = 5, overflow = TextOverflow.Ellipsis)
             }
             Chip("›", false, h, normal) { move(1) }
           }
         }
+        Text("Firmware list: The Firmware Hub · CC BY 4.0 · gefiltert", Modifier.clickable { runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse("https://thefirmwarehub.com"))) } }, fontSize=10.sp,color=Color(0xFFA8D99B),maxLines=1)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
           Text(if (message.isNotBlank()) message else failure ?: "← → wählen · ↑ ↓ Bereich · A laden · B zurück", modifier = Modifier.weight(1f), fontSize = small, maxLines = 1, overflow = TextOverflow.Ellipsis)
           if (busy) Chip("Abbrechen", false, h, small) { job?.cancel() }
-          else if (card != null) Chip(if (card.updateAvailable) "A · Update" else if (card.installed != null) "A · Starten" else "A · Download", true, h, normal) { activate() }
+          else if (card != null) Chip(if (card.catalog?.url == null && card.installed == null) "Kein Paket" else if (card.updateAvailable) "A · Update" else if (card.installed != null) "A · Starten" else "A · Download", true, h, normal) { activate() }
         }
       }
     }
@@ -236,15 +239,15 @@ private fun Chip(label: String, active: Boolean, height: androidx.compose.ui.uni
 @Composable
 private fun FirmwarePreview(card: FirmwareCard, dir: java.io.File, modifier: Modifier) {
   val localId = card.installed?.id?.takeUnless { card.updateAvailable }
-  val bitmap by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, card.id, localId) {
+  val bitmap by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, card.id, localId, card.catalog?.image) {
     value = null
-    value = withContext(Dispatchers.IO) { localId?.let { android.graphics.BitmapFactory.decodeFile(java.io.File(dir, "previews/$it.png").path) } }
+    value = withContext(Dispatchers.IO) { localId?.let { android.graphics.BitmapFactory.decodeFile(java.io.File(dir, "previews/$it.png").path) } } ?: card.catalog?.image?.let { Catalog.preview(dir,it) }
   }
-  if (bitmap != null) Image(bitmap!!.asImageBitmap(), contentDescription = "Gespeicherter Firmware-Bildschirm", modifier = modifier, contentScale = ContentScale.Fit)
+  if (bitmap != null) Image(bitmap!!.asImageBitmap(), contentDescription = "Firmware-Vorschau", modifier = modifier, contentScale = ContentScale.Fit)
   else Column(modifier.padding(8.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
     Text(card.name, color = Color(0xFFA8D99B), fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 2, textAlign = TextAlign.Center)
     Text("Noch kein Bildschirmfoto", color = Color.Gray, fontSize = 11.sp, textAlign = TextAlign.Center)
-    Text("Nach dem ersten Spielen gespeichert", color = Color.Gray, fontSize = 10.sp, textAlign = TextAlign.Center)
+    Text("Falls verfügbar nach dem ersten Start gespeichert", color = Color.Gray, fontSize = 10.sp, textAlign = TextAlign.Center)
   }
 }
 
@@ -256,9 +259,10 @@ private fun buildCards(installed: List<Installed>, entries: List<CatalogEntry>?,
         id = it.id,
         name = it.name,
         version = it.version,
-        author = it.author,
+        author = it.author.ifBlank { entries?.firstOrNull { e -> it.source == "catalog:${e.id}" || it.name.equals(e.name,true) || it.name.startsWith(e.name+"-",true) }?.author.orEmpty() },
         about = "Lokal installiert",
-        category = guessCategory(it.name, entries?.firstOrNull { e -> it.source == "catalog:${e.id}" || it.name.equals(e.name, true) || it.name.startsWith(e.name + "-", true) }?.about.orEmpty()),
+        category = categoryOf(entries?.firstOrNull { e -> it.source == "catalog:${e.id}" || it.name.equals(e.name, true) || it.name.startsWith(e.name + "-", true) }, it.name),
+        catalog = entries?.firstOrNull { e -> it.source == "catalog:${e.id}" || it.name.equals(e.name,true) || it.name.startsWith(e.name+"-",true) },
         installed = it,
         current = it.id == currentId,
       )
@@ -270,7 +274,7 @@ private fun buildCards(installed: List<Installed>, entries: List<CatalogEntry>?,
         version = it.version,
         author = it.author,
         about = if (it.byo) STOCK_NOTE else it.about,
-        category = guessCategory(it.name, it.about),
+        category = categoryOf(it,it.name),
         catalog = it,
         installed = installed.firstOrNull { local -> local.source == "catalog:${it.id}" && local.version == it.version },
       )
@@ -287,7 +291,7 @@ private fun buildCards(installed: List<Installed>, entries: List<CatalogEntry>?,
           version = e.version,
           author = e.author,
           about = if (e.byo) STOCK_NOTE else e.about,
-          category = guessCategory(e.name, e.about),
+          category = categoryOf(e,e.name),
           catalog = e,
           installed = local,
           updateAvailable = true,
@@ -299,6 +303,8 @@ private fun buildCards(installed: List<Installed>, entries: List<CatalogEntry>?,
       (q.isBlank() || listOf(it.name, it.author, it.about).any { text -> text.contains(q, ignoreCase = true) })
   }
 }
+
+private fun categoryOf(e: CatalogEntry?, name:String): FirmwareCategory = when(e?.kind) { "synth","groove","chords","tracker" -> FirmwareCategory.SYNTH; "drums" -> FirmwareCategory.DRUM; "dev" -> FirmwareCategory.TOOL; "other" -> FirmwareCategory.FUN; else -> guessCategory(name,e?.about.orEmpty()) }
 
 private fun guessCategory(name: String, about: String): FirmwareCategory {
   val text = (name + " " + about).lowercase()

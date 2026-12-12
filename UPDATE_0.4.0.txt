@@ -1,0 +1,48 @@
+HEXENWERK FM 0.4.0 — Standalone / Controller / Firmware Hub
+==========================================================
+Diese ZIP enthält das vollständige Android-Projekt (Quellcode). Die in v0.3
+verwendete native Emulator-Engine bleibt unverändert. Kein fertiger APK-Build
+enthalten: GitHub Actions kompiliert wie bisher und führt die Unit-Tests aus.
+
+INSTALLATION
+1. ZIP entpacken. Inhalt des Ordners HEXENWERK-M300-v0.4.0 in den bestehenden
+   lokalen HEXENWERK-Git-Ordner kopieren und Dateien überschreiben. .git behalten.
+2. Im bestehenden Git-Ordner Terminal öffnen. Befehle einzeln:
+   git add .
+   git commit -m "HEXENWERK v0.4 Standalone"
+   git push
+3. GitHub Actions: neuer grüner Build -> Artifacts -> HEXENWERK-0.4.0-APK.
+4. APK entpacken und auf dem M300 installieren. Wenn Android die Unterschrift
+   ablehnt, NICHT die alte App deinstallieren, bevor die Daten gesichert sind.
+   Debug-Builds können auf GitHub unterschiedlich signiert werden.
+
+NEU
+- Hauptmenü mit Spielen, Firmware, Controller, Downloads, Performance, Design,
+  MIDI und System. Steuerkreuz / A navigieren im Hauptmenü.
+- Hoch-/Querformat automatisch oder manuell, neues Panel oder Originalpanel
+  oder LCD-Ansicht. Das eigentliche FM-1-LCD ist nicht nachgebaut.
+- SELECT wechselt ausschließlich im Instrument zwischen Spiel und Steuerung.
+  Beide Modi haben getrennte gespeicherte Tasten- und Stickbelegungen.
+- Standard Spiel: oben/links/unten/rechts/X/A/B/Y = acht aufsteigende Töne;
+  L1 HOLD (loslassen beendet gehaltene Noten), R1 REC (kurzer Puls),
+  L2/R2 Oktave, Start PLAY. L3 Firmware, R3 Controller, Guide soweit Android
+  ihn durchreicht: Hauptmenü. Die zehn Töne bleiben als alternatives Profil.
+- Native Tasten 0..13: Halten, Antippen (100 ms) oder virtuell halten/lösen.
+  REC ist Firmware-REC, keine WAV-Aufnahme; Funktion hängt von Firmware ab.
+- Firmware Hub: offizieller catalog.json, höchstens einmal täglich abgefragt,
+  lokale Kopie, Bilder bei vorhandenem card oder fmhub.data.image. Bilder werden
+  einzeln bei Auswahl geladen, lokal gespeichert. Alternativ eigenes LCD-Foto.
+  Download aus Hersteller-GitHub-Release, SHA-256-Abgleich vor Native.probe.
+  Ohne passendes Release wird kein Download angeboten. GitHub-API-Limits
+  können besonders große Sammeldownloads begrenzen. Keine echte Hardware flashen.
+  Firmware list: The Firmware Hub – https://thefirmwarehub.com (CC BY 4.0:
+  https://creativecommons.org/licenses/by/4.0/). Auswahl auf FM-1 gefiltert,
+  Kategorien zusammengefasst. Texte/Bilder gehören jeweiligen Entwicklern.
+
+TESTSTATUS / OFFENE PUNKTE
+- Drei lokale Smoke-Checks der unveränderten Performance-Logik bestanden.
+- Android/Compose-Kompilierung, Bilddownload, Controller und Gerätetest offen.
+- Mapping-Menü per Touch; nicht alle Einstellungen vollständig per Controller.
+- Keine WAV-Aufnahme, keine vollständige Backup-/Restore-Funktion, keine
+  firmware-spezifischen Profile, keine Lang-/Doppeldruckauslösung.
+- Das Android-Projekt ist ein Entwicklungskandidat, keine getestete Version 1.0.
